@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+python-multipart
+PyMySQL
+bcrypt
+pyjwt
+langchain-core
+langchain-text-splitters
+pypdf
+python-docx
+google-genai
+python-dotenv
+requests
