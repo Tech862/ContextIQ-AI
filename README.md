@@ -50,7 +50,7 @@ The backend serves the frontend as well. Open <http://127.0.0.1:8000/> for the w
 
 ## Deploy on Vercel
 
-Set the Vercel project **Root Directory** to the repository root (`.`). The repository's `vercel.json` builds the frontend pages and assets in `public/` as static files and routes API requests to the Python function in `app.py`. The root `requirements.txt` includes the backend dependencies.
+The Vercel project **Root Directory** can be the repository root (`.`) or `backend`. Each directory has a `vercel.json` that builds the frontend in `backend/public/` and routes API requests to FastAPI.
 
 Configure these Vercel environment variables:
 

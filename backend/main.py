@@ -536,7 +536,7 @@ def delete_doc(email: str, filename: str, scope: str = "global", current_user: d
 
 @app.get("/{file_path:path}")
 async def serve_frontend(file_path: str):
-    public_dir = Path(BACKEND_DIR).parent / "public"
+    public_dir = Path(BACKEND_DIR) / "public"
     requested = file_path or "index.html"
     for candidate in (requested, f"{requested}.html"):
         path = (public_dir / candidate).resolve()

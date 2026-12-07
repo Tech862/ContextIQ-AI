@@ -3,13 +3,13 @@
   "framework": null,
   "builds": [
     { "src": "app.py", "use": "@vercel/python" },
-    { "src": "public/*.{html,css,ico}", "use": "@vercel/static" },
-    { "src": "public/images/**", "use": "@vercel/static" }
+    { "src": "backend/public/*.{html,css,ico}", "use": "@vercel/static" },
+    { "src": "backend/public/images/**", "use": "@vercel/static" }
   ],
   "routes": [
-    { "src": "/", "dest": "/public/index.html", "methods": ["GET", "HEAD"] },
-    { "src": "/(images/.+|[^/]+\\.(?:html|css|ico))", "dest": "/public/$1", "methods": ["GET", "HEAD"], "check": true },
-    { "src": "/([a-zA-Z0-9_-]+)", "dest": "/public/$1.html", "methods": ["GET", "HEAD"], "check": true },
+    { "src": "/", "dest": "/backend/public/index.html", "methods": ["GET", "HEAD"] },
+    { "src": "/(images/.+|[^/]+\\.(?:html|css|ico))", "dest": "/backend/public/$1", "methods": ["GET", "HEAD"], "check": true },
+    { "src": "/([a-zA-Z0-9_-]+)", "dest": "/backend/public/$1.html", "methods": ["GET", "HEAD"], "check": true },
     { "src": "/(.*)", "dest": "/app.py" }
   ]
 }
