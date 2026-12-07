@@ -50,7 +50,7 @@ The backend serves the frontend as well. Open <http://127.0.0.1:8000/> for the w
 
 ## Deploy on Vercel
 
-Set the Vercel project **Root Directory** to the repository root (`.`), not `backend`. Vercel detects the FastAPI app through the root `app.py`; the root `requirements.txt` includes the backend dependencies. Leave the Build Command at its default.
+Set the Vercel project **Root Directory** to the repository root (`.`). Clear any custom Build Command and Output Directory overrides. The repository's `vercel.json` selects FastAPI and includes the frontend files in the function bundle. The entrypoint is `app:app`, and the root `requirements.txt` includes the backend dependencies.
 
 Configure these Vercel environment variables:
 
@@ -63,6 +63,8 @@ Configure these Vercel environment variables:
 - `JWT_SECRET` (use a private random value)
 - `QDRANT_URL` and `QDRANT_API_KEY`
 - `COHERE_API_KEY` (optional)
+
+Set the variables for the Production environment and deploy the latest commit from `main`. Check that `/` loads the homepage and `/health` returns `{"status":"healthy"}`. Then sign in, upload a small document, and ask a question about it to check MySQL, Qdrant, embeddings, and text generation together.
 
 Create a Qdrant Cloud free-tier cluster and add its cluster URL and API key in Vercel before deploying. The backend calls Qdrant Cloud's REST API directly, avoiding the larger Qdrant Python client and its gRPC/NumPy dependencies. Local development uses a SQLite-backed vector store when Qdrant Cloud variables are not configured; Vercel deployments require Qdrant Cloud because serverless local files are not durable. A lightweight pure-Python MySQL driver connects to Aiven. Text generation uses Groq first and falls back to Gemini 3.5 Flash-Lite; Google AI remains required for embeddings. The Vercel `GOOGLE_EMBEDDING_API_KEY` (or fallback `GOOGLE_API_KEY`) must have Gemini embedding access and available quota; local model fallback is disabled in serverless deployments.
 
