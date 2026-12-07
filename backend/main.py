@@ -4,6 +4,7 @@ import logging
 import shutil
 import asyncio
 import sys
+from pathlib import Path
 from typing import List, Optional
 from fastapi import FastAPI, UploadFile, File, HTTPException, Form, Response, Header, Depends
 from fastapi.responses import FileResponse
@@ -535,13 +536,12 @@ def delete_doc(email: str, filename: str, scope: str = "global", current_user: d
 
 @app.get("/{file_path:path}")
 async def serve_frontend(file_path: str):
-    if file_path == "": file_path = "index.html"
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    full_path = os.path.normpath(os.path.join(base_dir, "../public", file_path))
-    if os.path.isfile(full_path): return FileResponse(full_path)
-    if not file_path.endswith(".html"):
-        hp = full_path + ".html"
-        if os.path.isfile(hp): return FileResponse(hp)
+    public_dir = Path(BACKEND_DIR).parent / "public"
+    requested = file_path or "index.html"
+    for candidate in (requested, f"{requested}.html"):
+        path = (public_dir / candidate).resolve()
+        if path.is_relative_to(public_dir) and path.is_file():
+            return FileResponse(path)
     raise HTTPException(404, "Not Found")
 
 if __name__ == "__main__":
