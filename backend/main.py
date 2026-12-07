@@ -537,7 +537,7 @@ def delete_doc(email: str, filename: str, scope: str = "global", current_user: d
 async def serve_frontend(file_path: str):
     if file_path == "": file_path = "index.html"
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    full_path = os.path.normpath(os.path.join(base_dir, "../frontend", file_path))
+    full_path = os.path.normpath(os.path.join(base_dir, "../public", file_path))
     if os.path.isfile(full_path): return FileResponse(full_path)
     if not file_path.endswith(".html"):
         hp = full_path + ".html"
