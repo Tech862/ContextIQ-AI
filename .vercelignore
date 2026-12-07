@@ -22,3 +22,4 @@ backend/dump_docs.py
 backend/evaluate_retrieval_metrics.py
 backend/simulate_*.py
 backend/upload_dummy.py
+frontend/*.bak

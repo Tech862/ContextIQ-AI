@@ -1,9 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "fastapi",
-  "functions": {
-    "app.py": {
-      "includeFiles": "frontend/**"
-    }
-  }
+  "cleanUrls": true
 }
