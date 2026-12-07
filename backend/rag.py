@@ -110,6 +110,9 @@ def is_qdrant_cloud_configured() -> bool:
         "QDRANT_API_KEY": os.getenv("QDRANT_API_KEY"),
     }
     configured = [bool(value) for value in cloud_settings.values()]
+    if any(value and ("your-cluster" in value.lower() or value.lower().startswith(("your-", "your_")))
+           for value in cloud_settings.values()):
+        raise ValueError("Set a real Qdrant Cloud URL and API key, or clear both for local SQLite.")
     if any(configured) and not all(configured):
         missing = [key for key, value in cloud_settings.items() if not value]
         raise ValueError(f"Qdrant Cloud configuration is incomplete. Missing: {', '.join(missing)}")
@@ -135,7 +138,7 @@ def get_vector_store(scope: str, user_email: Optional[str], embeddings) -> Qdran
         url=os.getenv("QDRANT_URL") if use_cloud else None,
         api_key=os.getenv("QDRANT_API_KEY") if use_cloud else None,
         local_path=(
-            os.path.join(get_index_path(scope, user_email), "vectors.sqlite3")
+            local_vector_path(scope, user_email, isinstance(embeddings, CohereEmbeddings))
             if not use_cloud
             else None
         ),
@@ -146,6 +149,21 @@ def get_vector_store(scope: str, user_email: Optional[str], embeddings) -> Qdran
     return store
 
 
+def local_vector_path(scope: str, user_email: Optional[str], cohere: bool) -> str:
+    filename = "vectors-cohere-english-light-v3.sqlite3" if cohere else "vectors.sqlite3"
+    return os.path.join(get_index_path(scope, user_email), filename)
+
+
+def existing_vector_stores(scope: str, user_email: Optional[str]):
+    if is_qdrant_cloud_configured():
+        yield get_vector_store(scope, user_email, None)
+        return
+    for cohere in (False, True):
+        path = local_vector_path(scope, user_email, cohere)
+        if os.path.isfile(path):
+            yield QdrantVectorStore(get_collection_name(scope, user_email), None, local_path=path)
+
+
 def get_index_identifier(scope: str, user_email: Optional[str] = None) -> str:
     return get_collection_name(scope, user_email)
 
@@ -153,14 +171,54 @@ def get_index_identifier(scope: str, user_email: Optional[str] = None) -> str:
 # Global cache for embeddings to avoid reloading
 _hf_embeddings = None
 
+def get_google_embedding_key() -> str:
+    for name in ("GOOGLE_EMBEDDING_API_KEY", "GOOGLE_API_KEY"):
+        key = (os.getenv(name) or "").strip()
+        if key and not key.lower().startswith(("your-", "your_", "replace-")):
+            return key
+    raise ValueError("Document indexing requires GOOGLE_EMBEDDING_API_KEY or GOOGLE_API_KEY.")
+
+
+class CohereEmbeddings(Embeddings):
+    """Embedding provider for the local SQLite index."""
+
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+
+    def _embed(self, texts: List[str], input_type: str) -> List[List[float]]:
+        vectors = []
+        with requests.Session() as session:
+            session.trust_env = False
+            for start in range(0, len(texts), 96):
+                response = session.post(
+                    "https://api.cohere.com/v2/embed",
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    json={
+                        "model": "embed-english-light-v3.0",
+                        "input_type": input_type,
+                        "texts": texts[start:start + 96],
+                        "embedding_types": ["float"],
+                        "truncate": "END",
+                    },
+                    timeout=20,
+                )
+                response.raise_for_status()
+                vectors.extend(response.json()["embeddings"]["float"])
+        if len(vectors) != len(texts):
+            raise ValueError("Cohere returned an unexpected number of embeddings.")
+        return vectors
+
+    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+        return self._embed(texts, "search_document")
+
+    def embed_query(self, text: str) -> List[float]:
+        return self._embed([text], "search_query")[0]
+
+
 class GoogleAIEmbeddingsOfficial(Embeddings):
     """Custom wrapper for Google AI Embeddings using the official SDK."""
     def __init__(self):
-        api_key = os.getenv("GOOGLE_EMBEDDING_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        if not api_key:
-            raise ValueError(
-                "GOOGLE_EMBEDDING_API_KEY or GOOGLE_API_KEY is missing from the environment."
-            )
+        api_key = get_google_embedding_key()
         self.client = genai.Client(
             api_key=api_key,
             http_options=genai.types.HttpOptions(
@@ -352,11 +410,20 @@ class DimensionedEmbeddings(Embeddings):
 
 
 def get_embeddings():
-    """Get the official Google AI Embeddings wrapper."""
+    """Use Gemini or, with local storage, Cohere if Gemini is unconfigured."""
     global _hf_embeddings
     if _hf_embeddings is None:
-        logger.info("Initializing Official Google AI Embeddings SDK...")
-        _hf_embeddings = GoogleAIEmbeddingsOfficial()
+        use_cloud = is_qdrant_cloud_configured()
+        try:
+            get_google_embedding_key()
+        except ValueError:
+            cohere_key = (os.getenv("COHERE_API_KEY") or "").strip()
+            if use_cloud or not cohere_key:
+                raise
+            logger.info("Using Cohere embeddings for the local SQLite index.")
+            _hf_embeddings = CohereEmbeddings(cohere_key)
+        else:
+            _hf_embeddings = GoogleAIEmbeddingsOfficial()
     return _hf_embeddings
 
 
@@ -402,9 +469,6 @@ def ingest_document(file_bytes: bytes, filename: str, scope: str = "global", use
     # Invalidate BM25 cache for this scope
     if index_path in _bm25_cache:
         del _bm25_cache[index_path]
-
-    if not is_qdrant_cloud_configured():
-        os.makedirs(os.path.dirname(index_path), exist_ok=True)
 
     doc_structure = extract_document_structure(file_bytes, filename)
     emb = get_embeddings()
@@ -871,14 +935,11 @@ def delete_document_from_vector(filename: str, scope: str = "global", user_email
     if index_path in _bm25_cache:
         del _bm25_cache[index_path]
         
-    emb = get_embeddings()
-    db = get_vector_store(scope, user_email, emb)
-    
     try:
-        if not db.collection_exists():
-            return True
-        db.delete_where({"filename": filename})
-        logger.info(f"Deleted chunks for '{filename}' from Qdrant.")
+        for db in existing_vector_stores(scope, user_email):
+            if db.collection_exists():
+                db.delete_where({"filename": filename})
+        logger.info(f"Deleted vectors for '{filename}'.")
         return True
     except Exception as e:
         logger.error(f"Failed to delete '{filename}' from Qdrant: {e}")
@@ -886,7 +947,7 @@ def delete_document_from_vector(filename: str, scope: str = "global", user_email
 
 
 def vector_document_exists(filename: str, scope: str, user_email: Optional[str] = None) -> bool:
-    db = get_vector_store(scope, user_email, get_embeddings())
-    if not db.collection_exists():
-        return False
-    return bool(db.get(where={"filename": filename}, limit=1).get("ids"))
+    return any(
+        db.collection_exists() and db.get(where={"filename": filename}, limit=1).get("ids")
+        for db in existing_vector_stores(scope, user_email)
+    )

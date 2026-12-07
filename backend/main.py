@@ -25,7 +25,12 @@ except ImportError:
 
 from database import get_db_connection, DB_NAME, init_db
 from document_parser import SUPPORTED_EXTENSIONS
-from rag import ingest_document, generate_rag_response, delete_document_from_vector
+from rag import (
+    delete_document_from_vector,
+    generate_rag_response,
+    get_embeddings,
+    ingest_document,
+)
 from sync_docs import sync_document_status
 
 # Setup logging
@@ -251,6 +256,11 @@ async def upload_document(email: str, scope: str = "global", file: UploadFile = 
         if ext not in SUPPORTED_EXTENSIONS:
             raise HTTPException(400, "Unsupported file type")
 
+        try:
+            get_embeddings()
+        except ValueError as error:
+            raise HTTPException(503, str(error)) from error
+
         file_bytes = await file.read()
 
         cursor.execute(
@@ -296,7 +306,7 @@ async def upload_document(email: str, scope: str = "global", file: UploadFile = 
         finally:
             cursor3.close()
             conn3.close()
-        raise HTTPException(500, f"AI Processing Failed: {str(e)}")
+        raise HTTPException(500, "Document indexing failed. Check the backend logs for details.") from e
 
 class AskRequest(BaseModel):
     email: str

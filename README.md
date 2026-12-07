@@ -48,6 +48,8 @@ uvicorn main:app --reload --host 127.0.0.1 --port 8000
 
 The backend serves the frontend as well. Open <http://127.0.0.1:8000/> for the website, or <http://127.0.0.1:8000/docs> for the API documentation.
 
+With both Qdrant settings blank, the app uses local SQLite. If no Gemini embedding key is configured, it can use `COHERE_API_KEY` for local indexing. In this mode, document text is sent to Cohere for embedding. Gemini and Cohere use separate local indexes, so re-upload files you want to search after changing providers.
+
 ## Deploy on Vercel
 
 The Vercel project **Root Directory** can be the repository root (`.`) or `backend`. Each directory has a `vercel.json` that builds the frontend in `backend/public/` and routes API requests to FastAPI.

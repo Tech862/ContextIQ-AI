@@ -249,7 +249,8 @@
             const toast = document.createElement('div');
             toast.className = `toast ${type}`;
             const icon = type === 'success' ? 'check_circle' : (type === 'error' ? 'error' : 'info');
-            toast.innerHTML = `<span class="material-symbols-outlined">${icon}</span><span class="text-sm font-medium">${message}</span>`;
+            toast.innerHTML = `<span class="material-symbols-outlined">${icon}</span><span class="text-sm font-medium"></span>`;
+            toast.lastElementChild.textContent = message;
             container.appendChild(toast);
             setTimeout(() => {
                 toast.style.opacity = '0';
@@ -424,6 +425,7 @@
             let currentFile = 0;
             let successCount = 0;
             let failCount = 0;
+            let firstFailure = '';
 
             for (const file of files) {
                 currentFile++;
@@ -462,7 +464,8 @@
                 } catch (error) {
                     console.error("Upload failed for file:", file.name, error);
                     failCount++;
-                    if (error.includes('suspended')) {
+                    firstFailure ||= String(error || 'Upload failed.');
+                    if (firstFailure.includes('suspended')) {
                         alert(error);
                         break;
                     }
@@ -474,7 +477,7 @@
             setTimeout(() => { progressContainer.style.display = 'none'; }, 1000);
             
             if (failCount > 0) {
-                showToast(`Finished: ${successCount} succeeded, ${failCount} failed.`, failCount === totalFiles ? 'error' : 'info');
+                showToast(`Finished: ${successCount} succeeded, ${failCount} failed. ${firstFailure}`, failCount === totalFiles ? 'error' : 'info');
             } else {
                 showToast(`Successfully uploaded ${successCount} documents!`, 'success');
             }
