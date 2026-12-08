@@ -66,18 +66,20 @@ app.mount("/profiles", StaticFiles(directory=PROFILE_STORAGE_DIR), name="profile
 
 @app.on_event("startup")
 def startup_event():
+    # Keep the web app available when MySQL is temporarily unavailable upon startup.
+    # Check the document index separately so a vector-store outage is reported as a sync problem.
     try:
         logger.info("Starting up: Initializing database...")
         init_db()
         logger.info("Database initialized successfully.")
-        
-        logger.info("Running document integrity sync...")
+    except Exception:
+        logger.exception("MySQL initialization failed. Startup will continue.")
+        return
+
+    try:
         sync_document_status()
-    except Exception as e:
-        # Keep the HTTP function available when an external database has a
-        # transient outage. Database-backed endpoints will report their own
-        # errors, while health checks and the static frontend remain available.
-        logger.exception("Database initialization failed; continuing startup: %s", e)
+    except Exception:
+        logger.exception("Document index sync failed. Startup will continue.")
 
 class RegisterRequest(BaseModel):
     full_name: str

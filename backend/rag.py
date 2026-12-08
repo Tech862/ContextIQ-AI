@@ -112,7 +112,7 @@ def is_qdrant_cloud_configured() -> bool:
     configured = [bool(value) for value in cloud_settings.values()]
     if any(value and ("your-cluster" in value.lower() or value.lower().startswith(("your-", "your_")))
            for value in cloud_settings.values()):
-        raise ValueError("Set a real Qdrant Cloud URL and API key, or clear both for local SQLite.")
+        raise ValueError("Replace the example QDRANT_URL and QDRANT_API_KEY with valid credentials")
     if any(configured) and not all(configured):
         missing = [key for key, value in cloud_settings.items() if not value]
         raise ValueError(f"Qdrant Cloud configuration is incomplete. Missing: {', '.join(missing)}")
