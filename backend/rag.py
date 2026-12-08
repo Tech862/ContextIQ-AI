@@ -462,6 +462,30 @@ def generate_with_groq(api_key: str, system_prompt: str, query: str) -> str:
 # Document Ingestion Pipeline
 # ---------------------------------------------------------------------------
 
+def generate_with_cohere(api_key: str, model: str, system_prompt: str, query: str) -> str:
+    with requests.Session() as session:
+        session.trust_env = False
+        response = session.post(
+            "https://api.cohere.com/v2/chat",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": f"Question: {query}"},
+                ],
+                "max_tokens": 1024,
+            },
+            timeout=45,
+        )
+        response.raise_for_status()
+    parts = response.json()["message"]["content"]
+    answer = "\n".join(part["text"] for part in parts if part.get("type") == "text").strip()
+    if not answer:
+        raise ValueError("Cohere returned an empty answer.")
+    return answer
+
+
 def ingest_document(file_bytes: bytes, filename: str, scope: str = "global", user_email: Optional[str] = None) -> dict:
     """Ingest a document with the configured embeddings and vector store."""
     index_path = get_index_identifier(scope, user_email)
@@ -751,10 +775,6 @@ async def generate_rag_response(
         result["cached"] = True
         return result
 
-    api_key = os.getenv("GOOGLE_API_KEY")
-    if not api_key:
-        raise ValueError("AI Engine Error: GOOGLE_API_KEY missing.")
-
     # Step 1: Retrieve (Now Async)
     try:
         ranked_results = await retrieve_context(
@@ -858,7 +878,8 @@ async def generate_rag_response(
 
     system_prompt += "\n\nContext Documents (Use ONLY relevant parts):\n" + context_str
 
-    groq_api_key = os.getenv("GROQ_API_KEY")
+    groq_api_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    groq_error = "Set GROQ_API_KEY or GOOGLE_API_KEY to enable chat answers."
     if groq_api_key:
         try:
             answer = await asyncio.to_thread(
@@ -878,10 +899,41 @@ async def generate_rag_response(
             trim_query_cache()
             await asyncio.to_thread(save_cache)
             return result
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status in (401, 403):
+                groq_error = "Groq rejected GROQ_API_KEY. Replace it with a valid Groq key."
+            elif status == 429:
+                groq_error = "Groq rate limit exceeded. Retry later or configure Gemini."
+            else:
+                groq_error = "Groq could not generate an answer. Check the backend logs."
+            logger.warning("Groq generation failed with HTTP status %s.", status)
         except Exception as exc:
-            logger.warning("Groq generation failed; trying Gemini fallback: %s", exc)
-    else:
-        logger.info("GROQ_API_KEY is not configured; using Gemini fallback.")
+            groq_error = "Groq could not generate an answer. Check the backend logs."
+            logger.warning("Groq generation failed: %s", exc)
+
+    api_key = (os.getenv("GOOGLE_API_KEY") or "").strip()
+    if not api_key or api_key.lower().startswith(("your-", "your_", "replace-")):
+        cohere_key = (os.getenv("COHERE_API_KEY") or "").strip()
+        if cohere_key and os.getenv("VERCEL") != "1":
+            model = os.getenv("COHERE_CHAT_MODEL", "command-a-03-2025")
+            try:
+                answer = await asyncio.to_thread(generate_with_cohere, cohere_key, model, system_prompt, query)
+                result = {
+                    "answer": answer,
+                    "sources": sources if asks_for_sources else [],
+                    "provider": "cohere",
+                    "model": model,
+                    "cached": False,
+                }
+                _query_cache[cache_key] = result
+                trim_query_cache()
+                await asyncio.to_thread(save_cache)
+                return result
+            except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+                logger.warning("Cohere generation failed: %s", exc)
+                groq_error += " The Cohere fallback also failed. Check the backend logs."
+        return {"answer": groq_error, "sources": []}
 
     client = genai.Client(
         api_key=api_key,
@@ -922,7 +974,13 @@ async def generate_rag_response(
                 continue
             logger.error("Gemini fallback generation failed on %s: %s", GEMINI_FALLBACK_MODEL, exc)
 
-    return {"answer": f"Error generating answer: {str(last_error)}", "sources": []}
+    message = "Gemini could not generate an answer. Check the backend logs."
+    error_text = str(last_error).lower()
+    if "api_key_invalid" in error_text or "api key not valid" in error_text:
+        message = "Gemini rejected GOOGLE_API_KEY. Replace it with a valid Gemini key."
+    if groq_api_key:
+        message = f"{groq_error} {message}"
+    return {"answer": message, "sources": []}
 
 def ingest_text(text: str, meta: dict):
     return ingest_document(text.encode(), meta.get("filename", "text.txt"))
