@@ -24,7 +24,7 @@ import json
 from langchain_core.documents import Document
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from vector_store import QdrantVectorStore
+from vector_store import QdrantAuthenticationError, QdrantVectorStore
 
 # Reuse executor for CPU-bound tasks
 _executor = ThreadPoolExecutor(max_workers=4)
@@ -618,6 +618,8 @@ async def hybrid_search(query: str, db: QdrantVectorStore, index_path: str, k: i
     async def get_vector_results():
         try:
             return await asyncio.to_thread(db.similarity_search_with_score, query, k=k * 2)
+        except QdrantAuthenticationError:
+            raise
         except Exception:
             return await asyncio.to_thread(db.similarity_search, query, k=k * 2)
 
@@ -721,6 +723,8 @@ async def retrieve_context(
             if filters:
                 candidates = [d for d in candidates if all(d.metadata.get(k) == v for k, v in filters.items())]
             return candidates
+        except QdrantAuthenticationError:
+            raise
         except Exception as e:
             logger.warning(f"Search failed for {path}: {e}")
             return []

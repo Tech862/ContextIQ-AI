@@ -11,6 +11,10 @@ import requests
 from langchain_core.documents import Document
 
 
+class QdrantAuthenticationError(requests.HTTPError):
+    """The configured database key cannot access the Qdrant cluster."""
+
+
 class QdrantVectorStore:
     def __init__(
         self,
@@ -41,6 +45,14 @@ class QdrantVectorStore:
     def _collection_url(self) -> str:
         return f"/collections/{quote(self.collection_name, safe='')}"
 
+    @staticmethod
+    def _check_authentication(response: requests.Response) -> None:
+        if response.status_code in (401, 403):
+            raise QdrantAuthenticationError(
+                "Qdrant denied access. Verify the cluster URL and Database API key permissions.",
+                response=response,
+            )
+
     def _request(self, method: str, path: str, **kwargs) -> dict:
         response = self.session.request(
             method,
@@ -48,6 +60,7 @@ class QdrantVectorStore:
             timeout=30,
             **kwargs,
         )
+        self._check_authentication(response)
         try:
             response.raise_for_status()
         except requests.HTTPError as error:
@@ -100,6 +113,7 @@ class QdrantVectorStore:
         )
         if response.status_code == 404:
             return False
+        self._check_authentication(response)
         response.raise_for_status()
         return True
 
